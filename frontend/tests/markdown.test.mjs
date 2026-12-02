@@ -3,6 +3,23 @@ import test from 'node:test'
 import { createTypeScriptLoader } from './helpers/loadTypeScript.mjs'
 
 const { renderMarkdown } = createTypeScriptLoader()('src/utils/markdown.ts')
+const { getCitationSources } = createTypeScriptLoader()('src/utils/citations.ts')
+
+test('已完成的引用只打开模型实际收到的片段，找不到的编号保持普通文字', () => {
+  const source = { citation_id: 1, file_id: 'f', filename: 'rules.txt', start_offset: 45, content: '末尾修订', context_limited: true }
+  const output = [
+    { type: 'context_sources', chunks: [{ ...source, start_offset: 0, content: '旧规则' }, { ...source, citation_id: 9 }] },
+    { type: 'turn_metadata', answer_sources: [source] },
+  ]
+  const [actual] = getCitationSources(output)
+  assert.equal(actual.content, '末尾修订')
+  assert.equal(actual.startOffset, 45)
+  assert.equal(actual.endOffset, 49)
+  assert.ok(actual.contextLimited)
+  const html = renderMarkdown('更新版[1]。未知[9]。', getCitationSources(output).map(item => item.id))
+  assert.ok(html.includes('data-citation-id="1"'))
+  assert.ok(!html.includes('data-citation-id="9"'))
+})
 test('助手正文支持标题、加粗、列表、代码块和表格', () => {
   const html = renderMarkdown('# 标题\n\n**重点**\n\n- 第一项\n\n```python\nprint("你好")\n```\n\n| 名称 | 数量 |\n| --- | --- |\n| 资料 | 2 |')
   for (const expected of ['<h1>标题</h1>', '<strong>重点</strong>', '<li>第一项</li>', 'language-python', '<div class="table-wrap"><table>', '<td>资料</td>']) assert.ok(html.includes(expected), expected)

@@ -1,5 +1,6 @@
 {
   "max_upload_bytes": 5242880,
+  "chat_image_types": {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".gif": "image/gif"},
   "max_text_chars": 1000000,
   "summary": "TXT、Markdown、CSV/JSON/YAML、常见代码文本、PDF、DOCX、XLSX",
   "unsupported_message": "支持TXT、Markdown、CSV/JSON/YAML、常见代码文本、PDF、DOCX、XLSX；旧版.doc/.xls请先转换，扫描件需OCR",

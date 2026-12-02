@@ -5,6 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field
 class ModelCapabilities(BaseModel):
     model_config = ConfigDict(extra='forbid', frozen=True)
     tools: bool = True
+    vision: bool = True
     streaming: bool = True
     thinking: Literal['default', 'enabled', 'disabled'] = 'default'
     thinking_parameter: Literal['thinking', 'enable_thinking'] = 'thinking'

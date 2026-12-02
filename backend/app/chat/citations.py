@@ -3,6 +3,22 @@ import re
 from backend.app.chat.source_types import is_web_source, FILE_BROWSING_SOURCE_TOOLS, ACCOUNT_FILE_SOURCE_TOOLS
 
 
+def citation_numbers(text):
+    parts = re.split(r'(```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]+`)', text)
+    pattern = r'(?<![!\\])\[(?:(?:citation_id\s*[:：]\s*|引用\s*))?(\d{1,15})\](?!\()|[〔【](?:(?:citation_id\s*[:：]\s*|引用\s*))?(\d{1,15})[〕】]'
+    return {int(a or b) for part in parts[::2] for a, b in re.findall(pattern, part, flags=re.I)}
+
+
+def citation_details(text, sources):
+    cited = citation_numbers(text)
+    return {
+        'answer_sources': [sources[number] for number in sorted(cited & sources.keys())],
+        'unavailable_citations': sorted(cited - sources.keys()),
+        'visible_source_count': len(sources),
+        'limited_source_count': sum(source['context_limited'] for source in sources.values()),
+    }
+
+
 def executed_citation_numbers(output):
     """Only newly executed source tools justify an automatic 'read sources' footer."""
     from backend.app.chat.history_sources import SOURCE_TOOLS
@@ -22,8 +38,7 @@ def executed_citation_numbers(output):
 
 def retain_cited_context_sources(output, text):
     """Keep snapshots cited by this answer; do not copy every old document on small talk."""
-    parts = re.split(r'(```[\s\S]*?```|`[^`\n]+`)', text)
-    cited = {int(value) for part in parts[::2] for match in re.findall(r'\[(\d+)\]|[〔【\[](?:引用\s*)(\d+)[〕】\]]', part) for value in match if value}
+    cited = citation_numbers(text)
     for item in output:
         if item.get('type') == 'context_sources':
             item['chunks'] = [chunk for chunk in item.get('chunks', []) if chunk.get('citation_id') in cited]
@@ -34,10 +49,7 @@ def missing_source_footer(text, numbers):
     numbers = sorted(set(numbers))
     if not text.strip() or not numbers:
         return ''
-    parts = re.split(r'(```[\s\S]*?```|`[^`\n]+`)', text)
-    cited = {int(number) for part in parts[::2] for number in re.findall(r'\[(\d+)\]', part)}
-    cited.update(int(number) for part in parts[::2] for number in re.findall(r'[〔【\[](?:citation_id\s*[:：]\s*|引用\s*)(\d+)[〕】\]]', part, flags=re.I))
-    if cited.intersection(numbers):
+    if citation_numbers(text).intersection(numbers):
         return ''
     return '\n\n本轮已读取来源：' + ' '.join(f'[{number}]' for number in numbers)
 
@@ -65,14 +77,6 @@ def add_citation_ids(name: str, result: str, sources: dict, allowed_file_ids: se
         if not isinstance(content, str) or not content.strip() or type(start) is not int or start < 0 or (not web and not isinstance(item.get("filename"), str)):
             continue
         identity = ('web', item['url'], start, content) if web else (item["file_id"], start, content)
-        base = ('web', item['url']) if web else (item['file_id'],)
-        containing = next((number for key, number in sources.items()
-                           if key[:-2] == base and key[-2] <= start
-                           and key[-1][start - key[-2]:start - key[-2] + len(content)] == content), None)
-        if containing is not None:
-            item['citation_id'] = containing
-            changed = True
-            continue
         if identity not in sources:
             sources[identity] = len(sources) + 1
         item["citation_id"] = sources[identity]

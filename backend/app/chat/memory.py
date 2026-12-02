@@ -33,7 +33,7 @@ def replay_history(history, citation_sources):
                     key = (chunk.get('file_id', chunk.get('url')), chunk.get('start_offset'), chunk.get('content'))
                     if key in numbers:
                         mapping[str(chunk.get('citation_id'))] = numbers[key]
-                        if key not in snapshots:
+                        if not any(identity(source) == key for source in cached):
                             cached.append(dict(chunk, historical=True))
         items = [item for item in items if item.get('type') != 'context_sources']
         if cached:

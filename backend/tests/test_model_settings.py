@@ -13,11 +13,12 @@ from backend.tests import test_auth as account_tests
 
 class ModelSettingsTests(unittest.IsolatedAsyncioTestCase):  # 只验证密钥、隔离和真实聊天接线，不请求外部模型
     async def test_model_profiles_survive_quick_switch_and_apply_to_nonstream_requests(self):
-        options = {'tools': False, 'streaming': False, 'thinking': 'disabled', 'thinking_parameter': 'enable_thinking', 'reasoning_content': 'omit', 'max_output_tokens': 65536, 'output_token_parameter': 'max_completion_tokens', 'context_window': 131072}
+        options = {'tools': False, 'vision': False, 'streaming': False, 'thinking': 'disabled', 'thinking_parameter': 'enable_thinking', 'reasoning_content': 'omit', 'max_output_tokens': 65536, 'output_token_parameter': 'max_completion_tokens', 'context_window': 131072}
         saved = await self.admin.put(self.url, json={**self.draft, 'capabilities': options})
         self.assertEqual(saved.status_code, 200, saved.text)
         await self.admin.patch(self.url + '/model', json={'base_url': self.draft['base_url'], 'model': 'other-model'})
         self.assertTrue((await self.admin.get(self.url)).json()['config']['capabilities']['tools'])
+        self.assertTrue((await self.admin.get(self.url)).json()['config']['capabilities']['vision'])
         await self.admin.patch(self.url + '/model', json={'base_url': self.draft['base_url'], 'model': 'my-model'})
         self.assertEqual((await self.admin.get(self.url)).json()['config']['capabilities'], options)
         self.assertTrue((await self.other.get(self.url)).json()['config']['capabilities']['tools'])

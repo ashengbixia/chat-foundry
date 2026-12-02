@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
-import { deleteFile, getFile, getFileContent, listFiles, rebuildFileIndex, uploadFile, validateTextFile, UPLOAD_ACCEPT, UPLOAD_FORMATS_LABEL } from '../../api/files'
+import { deleteFile, getFile, getFileContent, listFiles, rebuildFileIndex, uploadFile, validateTextFile, validateChatAttachment, originalFileUrl, CHAT_UPLOAD_ACCEPT, UPLOAD_ACCEPT, UPLOAD_FORMATS_LABEL } from '../../api/files'
 import type { FileInfo } from '../../types/file'
 
 const props = defineProps<{ attachDisabled?: boolean; deleteDisabled?: boolean; attachmentSlots?: number; selectedIds?: string[] }>() // 输入框上传与管理面板共用同一套文件操作
@@ -60,7 +60,7 @@ async function uploadAttachments(event: Event) { // 选择后立即上传，成�
 async function uploadSelectedFiles(selected: File[]) { // 文件选择、拖放和粘贴共用校验与上传逻辑
   if (!selected.length || busy.value || props.attachDisabled) return
   if (selected.length > (props.attachmentSlots ?? 3)) { attachmentError(`本次还可添加${props.attachmentSlots ?? 3}份附件，请减少选择数量`); return }
-  for (const file of selected) { const error = validateTextFile(file); if (error) { attachmentError(`${file.name}：${error}`); return } }
+  for (const file of selected) { const error = validateChatAttachment(file); if (error) { attachmentError(`${file.name}：${error}`); return } }
   const controller = new AbortController()
   requestController = controller
   uploading.value = true
@@ -68,7 +68,7 @@ async function uploadSelectedFiles(selected: File[]) { // 文件选择、拖放�
   emit('attachmentUpload', true)
   try {
     for (const file of selected) {
-      const record = await uploadFile(file, controller.signal)
+      const record = await uploadFile(file, controller.signal, { chatAttachment: true })
       if (controller.signal.aborted) return
       files.value = [record, ...files.value.filter((item) => item.id !== record.id)]
       if (!uploadedFile.value) displayFile(record)
@@ -127,6 +127,7 @@ async function pollFileStatuses() { // 只刷新文件基本信息，保留当�
 }
 
 function indexStatusText(file: FileInfo): string { // 旧响应缺少字段时按待建立索引处理
+  if (file.index_status === 'not_applicable') return '聊天图片'
   if (file.index_status === 'ready') return '可检索'
   if (file.index_status === 'indexing') return '正在建立索引'
   if (file.index_status === 'failed') return '索引失败'
@@ -304,7 +305,7 @@ async function togglePreview() { // 按需读取正文，再次展开同一文�
 
 <template>
   <section class="file-panel" aria-labelledby="file-panel-title" :aria-busy="busy">
-    <input ref="attachPicker" type="file" :accept="UPLOAD_ACCEPT" multiple hidden aria-label="直接上传聊天附件" @change="uploadAttachments" />
+    <input ref="attachPicker" type="file" :accept="CHAT_UPLOAD_ACCEPT" multiple hidden aria-label="直接上传聊天附件" @change="uploadAttachments" />
     <h2 id="file-panel-title">把资料带进对话</h2>
     <p class="hint">支持 {{ UPLOAD_FORMATS_LABEL }}，最大 5MB。自动提取文字并建立索引；扫描 PDF 请先 OCR，代码与公式不执行。</p>
     <form class="upload-form" @submit.prevent="submitFile">
@@ -320,7 +321,7 @@ async function togglePreview() { // 按需读取正文，再次展开同一文�
     <p v-if="files.length" class="hint">拖到聊天区即可添加，也可以点击文件旁的 ＋。</p>
     <ul v-if="files.length" class="saved-files" aria-label="历史文件">
       <li v-for="file in filteredFiles" :key="file.id" :class="{ current: uploadedFile?.id === file.id }" :draggable="canAttach(file)" @dragstart="startDrag($event, file)">
-        <button type="button" class="file-name" :disabled="busy" :aria-pressed="uploadedFile?.id === file.id" :title="`${file.filename} · ${file.id}`" @click="selectSavedFile(file.id)"><span class="file-type">TXT</span><span>{{ file.filename }}<small>{{ formatSize(file.size) }} · {{ file.status === 'completed' ? indexStatusText(file) : file.status === 'failed' ? '处理失败' : '处理中' }}</small></span></button>
+        <button type="button" class="file-name" :disabled="busy" :aria-pressed="uploadedFile?.id === file.id" :title="`${file.filename} · ${file.id}`" @click="selectSavedFile(file.id)"><span class="file-type">{{ file.index_status === 'not_applicable' ? '图片' : '文档' }}</span><span>{{ file.filename }}<small>{{ formatSize(file.size) }} · {{ file.status === 'completed' ? indexStatusText(file) : file.status === 'failed' ? '处理失败' : '处理中' }}</small></span></button>
         <button type="button" class="add-file" :disabled="!canAttach(file)" :aria-label="props.selectedIds?.includes(file.id) ? `已添加 ${file.filename}` : `添加 ${file.filename} 到问题`" :title="props.selectedIds?.includes(file.id) ? '已添加到本次问题' : '添加到本次问题'" @click="attachById(file.id)">{{ props.selectedIds?.includes(file.id) ? '✓' : '+' }}</button>
         <button type="button" class="delete-file" :disabled="busy || props.deleteDisabled || file.status === 'processing' || file.index_busy || file.index_status === 'indexing'" :aria-label="`删除文件 ${file.filename}`" :title="file.index_busy || file.index_status === 'indexing' ? '索引任务完成后可删除' : `删除 ${file.filename}`" @click="removeFile(file)">{{ deletingFileId === file.id ? '…' : '×' }}</button>
       </li>
@@ -332,17 +333,18 @@ async function togglePreview() { // 按需读取正文，再次展开同一文�
     <p v-if="pollingError" class="hint" role="status">{{ pollingError }}</p>
     <div v-if="uploadedFile" class="file-result">
       <p><strong>{{ uploadedFile.filename }}</strong> · {{ formatSize(uploadedFile.size) }} · <span role="status">{{ statusText }}</span></p>
-      <DocumentVersions :file-id="uploadedFile.id" :disabled="busy || props.deleteDisabled" @changed="async (id: string) => { await loadFiles(); await selectSavedFile(id) }" @select="selectSavedFile" />
+      <DocumentVersions v-if="uploadedFile.index_status !== 'not_applicable'" :file-id="uploadedFile.id" :disabled="busy || props.deleteDisabled" @changed="async (id: string) => { await loadFiles(); await selectSavedFile(id) }" @select="selectSavedFile" />
       <details class="file-id"><summary>文件信息</summary><p>文件ID：{{ uploadedFile.id }}</p></details>
       <p v-if="uploadedFile.error" role="alert">{{ uploadedFile.error }}</p>
-      <p v-if="uploadedFile.status === 'completed'" class="index-status" role="status">向量索引：{{ indexStatusText(uploadedFile) }}</p>
+      <p v-if="uploadedFile.status === 'completed' && uploadedFile.index_status !== 'not_applicable'" class="index-status" role="status">向量索引：{{ indexStatusText(uploadedFile) }}</p>
       <p v-if="uploadedFile.index_error" role="alert">{{ uploadedFile.index_error }}</p>
       <p v-if="uploadedFile.index_busy || uploadedFile.index_status === 'indexing'" class="hint">索引在后台执行，状态每2秒自动更新。首次使用可能需要下载模型。</p>
       <div class="file-actions">
         <button type="button" :disabled="!canAttach(uploadedFile)" @click="attachFile">{{ props.selectedIds?.includes(uploadedFile.id) ? '已添加到问题' : '添加到本次问题' }}</button>
         <button type="button" :disabled="busy" @click="refreshFile">{{ refreshing ? '正在刷新…' : '刷新状态' }}</button>
-        <button type="button" :disabled="busy || uploadedFile.status !== 'completed'" @click="togglePreview">{{ loadingContent ? '正在读取正文…' : previewOpen ? '收起正文' : '查看正文' }}</button>
-        <button type="button" :disabled="busy || props.deleteDisabled || uploadedFile.status !== 'completed' || uploadedFile.index_busy || uploadedFile.index_status === 'indexing'" @click="rebuildIndex">{{ rebuildingIndex ? '正在提交…' : uploadedFile.index_status === 'ready' ? '重建索引' : '建立 / 重试索引' }}</button>
+        <a v-if="uploadedFile.index_status === 'not_applicable'" :href="originalFileUrl(uploadedFile.id)" target="_blank" rel="noopener">查看图片</a>
+        <button v-else type="button" :disabled="busy || uploadedFile.status !== 'completed'" @click="togglePreview">{{ loadingContent ? '正在读取正文…' : previewOpen ? '收起正文' : '查看正文' }}</button>
+        <button v-if="uploadedFile.index_status !== 'not_applicable'" type="button" :disabled="busy || props.deleteDisabled || uploadedFile.status !== 'completed' || uploadedFile.index_busy || uploadedFile.index_status === 'indexing'" @click="rebuildIndex">{{ rebuildingIndex ? '正在提交…' : uploadedFile.index_status === 'ready' ? '重建索引' : '建立 / 重试索引' }}</button>
       </div>
       <pre v-if="previewOpen" class="file-preview" aria-label="提取出的文件正文">{{ textContent }}</pre>
     </div>

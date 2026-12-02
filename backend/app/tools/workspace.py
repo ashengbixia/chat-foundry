@@ -117,7 +117,7 @@ async def search_knowledge_files(ctx, query='', knowledge_id=None, count=20, ski
 async def search_files(ctx, query, count=10, skip=0):
     owner = await require_account(ctx, 'files_enabled')
     rows = list((await ctx.session.execute(select(File.id.label('file_id'), File.filename, File.size, File.status, File.index_status)
-        .where(File.user_id == owner, independent_files(), File.filename.contains(query, autoescape=True))
+        .where(File.user_id == owner, File.index_status != "not_applicable", independent_files(), File.filename.contains(query, autoescape=True))
         .order_by(File.updated_at.desc(), File.id).offset(skip).limit(count + 1))).all())
     return metadata_page('files', [dict(row._mapping) for row in rows[:count]], skip, len(rows) > count,
         notice='这里只查找本人独立上传文件的名称，不包含知识库成员文件，没有读取正文或加入会话。用view_account_file按需读取；知识库内文件使用知识库入口，关闭文件发现后该账号入口不可用。')
@@ -145,7 +145,7 @@ async def query_knowledge_files(ctx, query, knowledge_id=None, count=5, knowledg
 async def view_file(ctx, file_id, offset=0, max_chars=6000, line_numbers=False, start_line=None, end_line=None, knowledge=False, account=False):
     if account:
         owner = await require_account(ctx, 'files_enabled')
-        owned = await ctx.session.scalar(select(File.id).where(File.id == file_id, File.user_id == owner, independent_files()))
+        owned = await ctx.session.scalar(select(File.id).where(File.id == file_id, File.user_id == owner, File.index_status != "not_applicable", independent_files()))
         ids = {owned} if owned else set()
     else:
         ids = await knowledge_file_ids(ctx) if knowledge else ctx.allowed_file_ids

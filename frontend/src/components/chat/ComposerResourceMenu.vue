@@ -93,7 +93,7 @@ function keydown(event: KeyboardEvent) {
     <button class="resource-trigger" type="button" :disabled="disabled || uploading" aria-label="添加资料和工具" title="添加资料或联网搜索" aria-haspopup="dialog" :aria-expanded="open" @click="toggle"><AppIcon name="plus" :size="21" /></button>
     <div v-if="open" class="resource-popup" role="dialog" aria-label="添加资料">
       <template v-if="page === 'main'">
-        <button type="button" @click="close(); emit('upload')"><AppIcon name="attach" /><span>上传文件</span><small>TXT</small></button>
+        <button type="button" @click="close(); emit('upload')"><AppIcon name="attach" /><span>上传文件或图片</span></button>
         <button type="button" @click="openWeb"><AppIcon name="globe" /><span>引用网页</span></button>
         <button type="button" role="switch" :disabled="webSearchDisabled" :aria-checked="!!webSearchEnabled" :aria-label="webSearchEnabled ? '联网搜索与网页读取已开启，点击关闭' : '联网搜索与网页读取未开启，点击开启'" @click="toggleWebSearch"><AppIcon name="globe" /><span class="search-description">联网搜索<small>允许模型搜索和读取网页</small></span><small>{{ webSearchEnabled ? '已开启' : '未开启' }}</small><span class="resource-switch" :class="{ active: webSearchEnabled }" aria-hidden="true"></span></button>
         <div class="menu-separator"></div>

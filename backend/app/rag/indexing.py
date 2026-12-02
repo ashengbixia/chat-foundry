@@ -32,6 +32,8 @@ async def reserve_file_index(session: AsyncSession, file_id: str, rebuild_chunks
         record = await session.get(File, file_id, populate_existing=True, options=[defer(File.text_content)])
         if record.status != "completed":
             raise IndexBusyError("文件文字尚未处理成功，不能建立索引")
+        if record.index_status == "not_applicable":
+            raise IndexBusyError("聊天图片无需建立文字索引")
         if record.index_busy:
             raise IndexBusyError("文件正在等待或建立索引，请稍后再操作")
         queued = (await session.execute(select(func.count()).select_from(File).where(File.index_task_id.is_not(None)))).scalar_one()

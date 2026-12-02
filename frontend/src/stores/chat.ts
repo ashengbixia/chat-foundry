@@ -1,3 +1,4 @@
+import { isChatImage } from '../api/files'
 import { computed, onScopeDispose, reactive, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { createChat, deleteChat, getChat, listChats, listMessages, renameChat, saveUserMessage, removeChatFile, setChatFeatures } from '../api/chats'
@@ -387,10 +388,14 @@ export const useChatStore = defineStore('chat', () => { // 集中保存聊天状
           else draft.output.push({ type: 'reasoning', text: event.text })
         }
       }, (durationMs) => {
-        draft.output.push({ type: 'turn_metadata', duration_ms: durationMs ?? Math.round((Date.now() / 1000 - (draft.created_at ?? Date.now() / 1000)) * 1000) })
+        if (!draft.output.some(item => item && typeof item === 'object' && 'type' in item && item.type === 'turn_metadata')) {
+          draft.output.push({ type: 'turn_metadata', duration_ms: durationMs ?? Math.round((Date.now() / 1000 - (draft.created_at ?? Date.now() / 1000)) * 1000) })
+        }
       }, (event) => {
         if (controller.signal.aborted) return
-        if (event.type === 'context_checkpoint') {
+        if (event.type === 'turn_details') {
+          draft.output.push({ ...event.details, type: 'turn_metadata' })
+        } else if (event.type === 'context_checkpoint') {
           const anchor = targetMessages.find(item => item.id === event.messageId)
           if (anchor) anchor.context_summary = event.summary
           draft.output = draft.output.filter(item => !(item && typeof item === 'object' && 'type' in item && item.type === 'context_status'))
@@ -449,7 +454,7 @@ export const useChatStore = defineStore('chat', () => { // 集中保存聊天状
       }
       targetMessages.push(userMessage)
       const files = new Map((chat.files ?? []).map(file => [file.file_id, file]))
-      for (const file of userMessage.attachments ?? []) files.set(file.file_id, file)
+      for (const file of userMessage.attachments ?? []) if (!isChatImage(file.filename)) files.set(file.file_id, file)
       chat.files = [...files.values()] // 草稿清空后，已发送附件仍在会话资料中
       if (!options && currentChat.value?.id === chat.id) { inputText.value = ''; selectedAttachments.value = [] }
       if (controller.signal.aborted) return // 更新已保存的问题，但不再启动模型请求，避免再次提交

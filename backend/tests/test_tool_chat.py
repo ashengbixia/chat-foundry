@@ -153,6 +153,41 @@ class ToolChatTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(saved[0]['chunks'][0]['url'], document['url'])
         self.assertTrue(any('读取网页正文' in event for event in events))
 
+    async def test_final_citations_open_the_model_visible_range_and_report_unknown_numbers(self):
+        service.resolve_chat_files.return_value = {'f1'}
+        body = '原文' * 18000 + '末尾修订'
+        raw = json.dumps({'file_id': 'f1', 'filename': 'rules.txt', 'offset': 0, 'text_content': body, 'has_more': False})
+        requests, _ = self.model([[tool(name='read_uploaded_file', arguments='{"file_id":"f1"}')], [text('依据[1]，另一个编号[99]。')]])
+        with patch.object(service, 'execute_tool', AsyncMock(return_value=raw)):
+            events = await self.run_chat()
+        visible = json.loads(requests[-1][0][-1]['content'])
+        saved = self.update.call_args.kwargs['output']
+        original = next(item for item in saved if item['type'] == 'function_call_output')
+        self.assertEqual(json.loads(original['output'])['text_content'], body)
+        details = next(item for item in saved if item['type'] == 'turn_metadata')
+        source, = details['answer_sources']
+        self.assertLess(len(source['content']), len(body))
+        self.assertEqual(source['content'], visible['text_content'])
+        self.assertEqual(source['end_offset'], visible['next_offset'])
+        self.assertEqual(details['unavailable_citations'], [99])
+        self.assertEqual(details['limited_source_count'], 1)
+        sent = next(json.loads(event.split('data: ', 1)[1]) for event in events if event.startswith('event: turn_details'))
+        self.assertEqual(sent['answer_sources'], details['answer_sources'])
+
+    async def test_short_exact_quote_does_not_reuse_the_larger_snapshot_number(self):
+        service.resolve_chat_files.return_value = {'f1'}
+        outputs = [json.dumps({'file_id': 'f1', 'filename': 'rules.txt', 'offset': offset, 'text_content': text})
+                   for offset, text in [(0, '旧规则。末尾修订。'), (4, '末尾修订。')]]
+        requests, _ = self.model([[tool(name='read_uploaded_file', call_id='wide')],
+                                  [tool(name='read_uploaded_file', call_id='exact')],
+                                  [text('按新规则执行[2]。')]])
+        with patch.object(service, 'execute_tool', AsyncMock(side_effect=outputs)):
+            await self.run_chat()
+        self.assertEqual(json.loads(requests[-1][0][-1]['content'])['citation_id'], 2)
+        details = next(item for item in self.update.call_args.kwargs['output'] if item['type'] == 'turn_metadata')
+        source, = details['answer_sources']
+        self.assertEqual((source['start_offset'], source['content']), (4, '末尾修订。'))
+
     async def test_search_then_read_only_cites_fetched_page(self):
         self.read.return_value = [SimpleNamespace(role='user', content='请联网搜索Python官方文档', status='completed')]
         requests, _ = self.model([[tool(name='search_web', arguments='{"query":"Python official documentation"}', call_id='s')], [tool(name='read_webpage', arguments='{"url":"https://example.com/docs"}', call_id='r')], [text('官方文档内容[1]')]])
@@ -214,7 +249,7 @@ class ToolChatTests(unittest.IsolatedAsyncioTestCase):
         saved = self.update.call_args.kwargs
         self.assertEqual([item["type"] for item in saved["output"]], ["function_call", "function_call_output", "message", "turn_metadata"])
         self.assertEqual(saved["content"], "当前是北京时间。")
-        self.assertEqual([event.splitlines()[0] for event in events], ["event: tool_call", "event: tool_result", "event: text_delta", "event: done"])
+        self.assertEqual([event.splitlines()[0] for event in events], ["event: tool_call", "event: tool_result", "event: text_delta", "event: turn_details", "event: done"])
         streamed_call = json.loads(events[0].split("data: ", 1)[1])
         streamed_result = json.loads(events[1].split("data: ", 1)[1])
         self.assertEqual(streamed_call["arguments"], "{}")

@@ -5,7 +5,15 @@ import type { FileContent, FileInfo } from '../types/file'
 // 格式、大小与提示来自后端解析器使用的同一份清单。
 export const MAX_UPLOAD_SIZE = formats.max_upload_bytes
 const extensions = formats.groups.flatMap(group => group.extensions)
+const imageExtensions = Object.keys(formats.chat_image_types)
 export const UPLOAD_ACCEPT = extensions.join(',')
+export const CHAT_UPLOAD_ACCEPT = [...extensions, ...imageExtensions].join(',')
+export function isChatImage(filename: string): boolean {
+  return imageExtensions.some(extension => filename.toLowerCase().endsWith(extension))
+}
+export function originalFileUrl(fileId: string): string {
+  return '/api/files/' + encodeURIComponent(fileId) + '/original'
+}
 export const UPLOAD_FORMATS_LABEL = formats.summary
 export async function deleteFile(fileId: string, signal?: AbortSignal): Promise<void> { // 删除成功返回204，不读取空响应正文
   const response = await fetch(`/api/files/${encodeURIComponent(fileId)}`, { method: 'DELETE', signal })
@@ -23,8 +31,15 @@ export function validateTextFile(file: Pick<File, 'name' | 'size'>): string { //
   if (file.size > MAX_UPLOAD_SIZE) return '文件大小不能超过5MB'
   return ''
 }
-export async function uploadFile(file: File, signal?: AbortSignal): Promise<FileInfo> { // 上传原文件，等待后端保存并提取文字
-  const error = validateTextFile(file) // 避免无效文件发起网络请求
+export function validateChatAttachment(file: Pick<File, 'name' | 'size'>): string {
+  if (!isChatImage(file.name)) return validateTextFile(file)
+  if (file.name.length > 255 || file.name.lastIndexOf('.') < 1) return '图片文件名不合法'
+  if (file.size === 0) return '不能上传空图片'
+  if (file.size > MAX_UPLOAD_SIZE) return '图片大小不能超过5MB'
+  return ''
+}
+export async function uploadFile(file: File, signal?: AbortSignal, options?: { chatAttachment?: boolean }): Promise<FileInfo> {
+  const error = (options?.chatAttachment ? validateChatAttachment : validateTextFile)(file) // 避免无效文件发起网络请求
   if (error) throw new Error(error)
   const form = new FormData() // 浏览器自动生成 multipart 请求头与分隔符
   form.append('file', file)

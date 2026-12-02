@@ -13,7 +13,7 @@ class FileResponse(BaseModel):
     error: str | None  # 失败说明
     created_at: int  # 创建时间
     updated_at: int  # 更新时间
-    index_status: Literal["pending", "indexing", "ready", "failed"] = "pending"  # 向量索引状态
+    index_status: Literal["pending", "indexing", "ready", "failed", "not_applicable"] = "pending"  # 向量索引状态
     index_error: str | None = None  # 索引失败说明
     index_key: str | None = None  # 已建立索引的向量配置
     index_busy: bool = False  # 不向前端暴露任务令牌

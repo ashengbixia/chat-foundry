@@ -206,6 +206,7 @@ defineExpose({ open })
           <p class="hint">这是输入与输出合计的应用预算，需大于输出预留和安全余量；请按模型服务文档填写，不会自动查询或扩大服务实际上限。</p>
           <p class="hint">按服务地址与模型ID分别保存。开关决定发送方式，不代表已经实测支持；可用下方“分项诊断”验证。</p>
           <label class="check"><input v-model="profile.tools" type="checkbox" />允许模型调用工具</label>
+          <label class="check"><input v-model="profile.vision" type="checkbox" />允许向当前模型发送图片</label>
           <label class="check"><input v-model="profile.streaming" type="checkbox" />使用流式输出（关闭后等待完整响应）</label>
           <label>思考模式<select v-model="profile.thinking"><option value="default">使用服务默认行为</option><option value="enabled">请求开启</option><option value="disabled">请求关闭</option></select></label>
           <label v-if="profile.thinking !== 'default'">接口思考参数<select v-model="profile.thinking_parameter"><option value="thinking">thinking.type</option><option value="enable_thinking">enable_thinking</option></select></label>

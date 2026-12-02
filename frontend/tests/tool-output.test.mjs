@@ -34,8 +34,8 @@ const MessageProcess = component('MessageProcess.vue', { '../../utils/toolOutput
 const loader = createTypeScriptLoader()
 const MessageAnswer = component('MessageAnswer.vue', { '../../utils/markdown': loader('src/utils/markdown.ts'), '../../utils/citations': loader('src/utils/citations.ts'), '../../utils/dialog': loader('src/utils/dialog.ts'), '../../api/files': loader('src/api/files.ts'), '../../api/errors': loader('src/api/errors.ts') })
 const UserQuestionCard = component('UserQuestionCard.vue', {})
-const MessageList = component('MessageList.vue', { '../../stores/site': loader('src/stores/site.ts'), './MessageProcess.vue': MessageProcess, '../../utils/messageProcess': processUtils, './MessageAnswer.vue': MessageAnswer, './FileToolPreview.vue': FileToolPreview, '../../utils/toolOutput': utils, './UserQuestionCard.vue': UserQuestionCard, './FollowUps.vue': { render: () => null }, '../../utils/userQuestions': loader('src/utils/userQuestions.ts') })
-const MessageInput = component('MessageInput.vue', { './ComposerResourceMenu.vue': component('ComposerResourceMenu.vue', { '../../api/files': loader('src/api/files.ts'), '../../api/knowledge': loader('src/api/knowledge.ts') }) })
+const MessageList = component('MessageList.vue', { '../../api/files': loader('src/api/files.ts'), '../../stores/site': loader('src/stores/site.ts'), './MessageProcess.vue': MessageProcess, '../../utils/messageProcess': processUtils, './MessageAnswer.vue': MessageAnswer, './FileToolPreview.vue': FileToolPreview, '../../utils/toolOutput': utils, './UserQuestionCard.vue': UserQuestionCard, './FollowUps.vue': { render: () => null }, '../../utils/userQuestions': loader('src/utils/userQuestions.ts') })
+const MessageInput = component('MessageInput.vue', { '../../api/files': loader('src/api/files.ts'), './ComposerResourceMenu.vue': component('ComposerResourceMenu.vue', { '../../api/files': loader('src/api/files.ts'), '../../api/knowledge': loader('src/api/knowledge.ts') }) })
 
 test('来源只从配对工具结果恢复，快照定位兼容中文及emoji', () => {
   const citations = loader('src/utils/citations.ts')

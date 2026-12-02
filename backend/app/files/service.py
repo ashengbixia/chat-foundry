@@ -14,7 +14,8 @@ from backend.app.rag.vector_store import delete_all_file_vectors
 from backend.app.models.file_cleanup import FileCleanup
 from backend.app.files.cleanup import process_cleanup_job
 from backend.app.files.extract import ExtractionError
-from backend.app.files.formats import SUPPORTED_EXTENSIONS, MAX_FILE_SIZE, UNSUPPORTED_MESSAGE
+from backend.app.files.formats import IMAGE_INDEX_STATUS, MAX_FILE_SIZE, SUPPORTED_EXTENSIONS, UNSUPPORTED_MESSAGE, image_type_for_filename
+from backend.app.files.images import verify_image
 from backend.app.files.parsing import parse_uploaded_document
 
 logger = logging.getLogger(__name__)  # 只在后端记录详细异常
@@ -47,8 +48,8 @@ async def delete_uploaded_file(session: AsyncSession, file_id: str) -> bool:  # 
         return True
 
 
-async def finalize_upload(session, file_id, text, size):  # SQLite写锁内确认同账号内容，避免并发上传各自创建一套索引
-    digest = hashlib.sha256(text.encode('utf-8')).hexdigest()
+async def finalize_upload(session, file_id, text, size, image_digest=None):  # SQLite写锁内确认同账号内容，避免并发上传各自创建一套索引
+    digest = image_digest or hashlib.sha256(text.encode('utf-8')).hexdigest()
     try:
         await session.execute(update(File).where(File.id == file_id).values(updated_at=File.updated_at))
         current = await session.get(File, file_id, populate_existing=True)
@@ -70,8 +71,9 @@ async def finalize_upload(session, file_id, text, size):  # SQLite写锁内确�
             raise HTTPException(413, '个人文件存储额度已用完，请删除不需要的文件')
         if total + size > settings.total_storage_bytes:
             raise HTTPException(507, '服务器文件存储额度已用完，请联系管理员')
-        current.content_hash = digest
-        await update_file(session, file_id, size, text_content=text, commit=False)
+        await update_file(session, file_id, size, text_content=text, commit=False, content_hash=digest)
+        if image_digest is not None:
+            current.index_status = IMAGE_INDEX_STATUS
         await session.commit()
         await session.refresh(current)
         return current
@@ -79,17 +81,18 @@ async def finalize_upload(session, file_id, text, size):  # SQLite写锁内确�
         await session.rollback()
         raise
 
-async def process_text_file(session: AsyncSession, upload: UploadFile, user_id: str | None = None) -> File:  # 校验文档、保存原文件、提取正文并入库
+async def process_text_file(session: AsyncSession, upload: UploadFile, user_id: str | None = None, *, allow_images=False) -> File:  # 校验文档、保存原文件、提取正文并入库
     filename = PurePosixPath((upload.filename or "").replace("\\", "/")).name  # 去掉客户端路径，仅保留展示名称
     if not filename or len(filename) > 255 or "\x00" in filename:
         raise HTTPException(status_code=400, detail="文件名为空或不合法，最长 255 个字符")
     extension = Path(filename).suffix.lower()
-    if extension not in SUPPORTED_EXTENSIONS:
+    image_type = image_type_for_filename(filename) if allow_images else None
+    if extension not in SUPPORTED_EXTENSIONS and not image_type:
         raise HTTPException(status_code=400, detail=UNSUPPORTED_MESSAGE)
     file_id = str(uuid.uuid4())  # 提前生成 ID，让数据库记录与磁盘文件对应
     storage_path = f"{file_id}{extension}"  # 原始名称不参与磁盘路径拼接
     path = UPLOAD_DIR / storage_path  # 本次唯一的保存位置
-    await create_file(session, file_id, filename, storage_path, upload.content_type, user_id)
+    await create_file(session, file_id, filename, storage_path, image_type or upload.content_type, user_id)
     content = bytearray()  # 累计最多5MB；TXT直接解码，其他文档由独立进程解析
     size = 0  # 当前已读取的字节数
     created = False  # 仅清理本次确实创建的文件
@@ -108,6 +111,13 @@ async def process_text_file(session: AsyncSession, upload: UploadFile, user_id: 
                 content.extend(chunk)
         if not content:
             raise HTTPException(status_code=400, detail="不能上传空文件")
+        if image_type:
+            try:
+                await anyio.to_thread.run_sync(verify_image, bytes(content), image_type)
+            except ValueError as error:
+                raise HTTPException(400, str(error)) from None
+            digest = hashlib.sha256(b'chat-image:' + content).hexdigest()
+            return await finalize_upload(session, file_id, '', size, image_digest=digest)
         try:
             text = await parse_uploaded_document(path, bytes(content), extension)
         except ExtractionError as error:

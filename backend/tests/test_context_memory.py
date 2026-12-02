@@ -156,6 +156,18 @@ class ContextMemoryTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):
                 await lookup(source_ids=['M20:1'])
 
+    async def test_repeated_snapshot_is_replayed_even_when_the_original_turn_also_exists(self):
+        original = SimpleNamespace(id='first', role='assistant', status='completed', content='旧回答[1]',
+                                   output=evidence('f', '原文'))
+        cached = SimpleNamespace(id='later', role='assistant', status='completed', content='再次引用[7]',
+                                 output=[{'type': 'context_sources', 'chunks': [{'file_id': 'f', 'filename': 'f.txt',
+                                          'start_offset': 0, 'content': '原文', 'citation_id': 7}]}])
+        replayed, _, _ = replay_history([original, cached], {})
+        messages = build_model_messages([replayed[-1]])
+        replayed_source = next(json.loads(item['content']) for item in messages if item['role'] == 'tool')
+        self.assertEqual(replayed_source['chunks'][0]['citation_id'], 1)
+        self.assertEqual(replayed[-1].content, '再次引用[1]')
+
     async def test_summary_batches_include_all_old_content_and_failure_does_not_succeed(self):
         seen = []
         async def stream(messages, tools, connection, **kwargs):

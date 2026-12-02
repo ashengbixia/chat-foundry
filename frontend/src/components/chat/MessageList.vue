@@ -2,6 +2,7 @@
 import type { DisplayMessage } from '../../types/chat'
 import { ref } from 'vue'
 import { siteName } from '../../stores/site'
+import { isChatImage, originalFileUrl } from '../../api/files'
 import MessageProcess from './MessageProcess.vue'
 import { answerContent, messageClock, isTaskUpdate } from '../../utils/messageProcess'
 import AppIcon from '../AppIcon.vue'
@@ -57,7 +58,7 @@ async function copyAnswer(message: DisplayMessage) {
     <form v-else-if="editing === message.id" class="edit-message" @submit.prevent="saveEdit"><textarea v-model="editedText" rows="5" maxlength="10000" required /><div><button type="button" @click="editing = ''">取消</button><button type="submit" :disabled="busy || !editedText.trim()">保存为新分支并发送</button></div></form>
     <div v-else-if="message.role === 'user' && message.content" class="message-text">{{ message.content }}</div>
     <ul v-if="message.attachments?.length" class="message-attachments" aria-label="消息附件">
-      <li v-for="file in message.attachments" :key="file.file_id" :title="file.file_id"><AppIcon name="file" :size="16" /><span>{{ file.filename }}<small>{{ file.size }} 字节</small></span><span v-if="file.deleted" class="deleted-file">（文件已删除）</span></li>
+      <li v-for="file in message.attachments" :key="file.file_id" :title="file.file_id"><a v-if="isChatImage(file.filename) && !file.deleted" :href="originalFileUrl(file.file_id)" target="_blank" rel="noopener"><img class="message-image" :src="originalFileUrl(file.file_id)" :alt="file.filename" loading="lazy" /></a><AppIcon v-else name="file" :size="16" /><span>{{ file.filename }}<small>{{ file.size }} 字节</small></span><span v-if="file.deleted" class="deleted-file">（文件已删除）</span></li>
     </ul>
     <small v-if="message.status === 'generating'" class="message-status" role="status"><span class="activity-dot"></span>正在生成…</small>
     <small v-if="message.status === 'cancelled'" class="message-status">已停止</small>
@@ -77,6 +78,7 @@ async function copyAnswer(message: DisplayMessage) {
 </template>
 
 <style scoped>
+.message-image { display: block; max-width: min(220px, 45vw); max-height: 150px; border-radius: 5px; object-fit: contain; }
 .edit-message textarea { width:100%; min-width:240px; padding:10px; border:1px solid #d9e2dc; border-radius:8px; font:inherit; }.edit-message button { padding:6px; margin:6px; border:0; border-radius:6px; background:#fff; }
 
 .context-checkpoint { margin: 8px 0 24px; padding: 10px 0; border-top: 1px solid #e8ece9; color: #7b8780; font-size: 12px; }

@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 
 import httpx
 from backend.app.core.config import settings
+from backend.app.llm.timing import current_model_timing, elapsed_ms
 
 _active: dict[str, int] = {}
 
@@ -56,11 +57,17 @@ async def model_client(connection, **kwargs):
     user = connection.user_id or '__system__'
     loop = asyncio.get_running_loop()
     deadline = loop.time() + settings.model_queue_timeout
+    timing = current_model_timing.get()
     # 同一事件循环内检查和增加之间无await，两个配额原子获取，避免占着全局槽等待个人槽。
-    while sum(_active.values()) >= settings.model_global_concurrency or _active.get(user, 0) >= settings.model_user_concurrency:
-        if loop.time() >= deadline:
-            raise httpx.PoolTimeout('模型服务繁忙，请稍后重试')
-        await asyncio.sleep(0.05)
+    queued_at = loop.time()
+    try:
+        while sum(_active.values()) >= settings.model_global_concurrency or _active.get(user, 0) >= settings.model_user_concurrency:
+            if loop.time() >= deadline:
+                raise httpx.PoolTimeout('模型服务繁忙，请稍后重试')
+            await asyncio.sleep(0.05)
+    finally:
+        if timing is not None:
+            timing.queue_ms = elapsed_ms(queued_at, loop.time())
     _active[user] = _active.get(user, 0) + 1
     try:
         kwargs['follow_redirects'] = False

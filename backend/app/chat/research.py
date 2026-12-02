@@ -40,7 +40,11 @@ def assess_result(message):
 
 def failure_info(error, phase):
     info = {'phase': phase, 'code': 'execution_error', 'retryable': False, 'type': type(error).__name__}
-    if isinstance(error, InputBudgetError):
+    from backend.app.files.images import ImageInputError
+    if isinstance(error, ImageInputError):
+        info.update(phase='prepare_context', code='image_input_unavailable')
+        message = str(error)
+    elif isinstance(error, InputBudgetError):
         info.update(phase='input_budget', code='input_budget_exceeded')
         message = '本轮输入预算不足（按保守估算），已保留生成记录'
     elif isinstance(error, ModelProtocolError):

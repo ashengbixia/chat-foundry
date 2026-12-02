@@ -117,6 +117,7 @@ function closeSource() { // 关闭弹窗时停止请求，快照仍保存在消�
       <p v-if="selected.historical" class="source-notice">这是此前工具返回的原文快照，本轮未重新读取。{{ selected.originCreatedAt ? `原回答时间：${new Date(selected.originCreatedAt * 1000).toLocaleString()}` : '' }}</p>
       <p v-if="checking" class="source-notice" role="status">正在检查原文件状态…</p>
       <p v-if="notice" class="source-notice" role="status">{{ notice }}</p>
+      <p v-if="selected.contextLimited" class="source-notice">模型收到的正文因输入预算被截短，下方显示实际引用范围。</p>
       <p v-if="selected.sourceType === 'web' && selected.truncated" class="source-notice">这是部分提取正文，可在对话中继续读取后文。</p>
       <a v-if="originalUrl" :href="originalUrl" class="web-source-link" target="_blank" rel="noopener">打开原文件（PDF 定位到引用页）</a>
       <pre class="source-snapshot">{{ selected.content }}</pre>

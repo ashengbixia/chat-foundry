@@ -27,9 +27,9 @@ function fixture(overrides = {}, props = {}) { // 使用真实 Vue ref，替换�
   const unmount = []
   const mount = []
   const emitted = []
-  const actions = { validateTextFile: api.validateTextFile, deleteFile: async () => {}, listFiles: async () => [record], uploadFile: async () => record, getFile: async () => record, getFileContent: async () => ({ id: record.id, text_content: '提取的正文' }), rebuildFileIndex: async () => ({ ...record, index_status: 'pending', index_busy: true }), ...overrides }
+  const actions = { validateTextFile: api.validateTextFile, validateChatAttachment: api.validateChatAttachment, deleteFile: async () => {}, listFiles: async () => [record], uploadFile: async () => record, getFile: async () => record, getFileContent: async () => ({ id: record.id, text_content: '提取的正文' }), rebuildFileIndex: async () => ({ ...record, index_status: 'pending', index_busy: true }), ...overrides }
   const tracked = Object.fromEntries(Object.entries(actions).map(([name, action]) => [name, (...args) => { calls.push([name, ...args]); return action(...args) }]))
-  const component = evaluate(script.content, { '../../api/files': { ...tracked, UPLOAD_ACCEPT: api.UPLOAD_ACCEPT, UPLOAD_FORMATS_LABEL: api.UPLOAD_FORMATS_LABEL }, vue: { ...nativeRequire('vue'), onMounted: (callback) => mount.push(callback), onUnmounted: (callback) => unmount.push(callback) } }).default
+  const component = evaluate(script.content, { '../../api/files': { ...api, ...tracked }, vue: { ...nativeRequire('vue'), onMounted: (callback) => mount.push(callback), onUnmounted: (callback) => unmount.push(callback) } }).default
   const state = component.setup(props, { expose() {}, emit: (...args) => emitted.push(args) })
   return { state, calls, mount, unmount, component, emitted }
 }
@@ -463,9 +463,10 @@ test('页面渲染上传状态和预览正文；HTML 正文只作为文字展示
 
 test('输入框直接选择文件后上传并附加，超出剩余数量不上传', async () => {
   const { state, emitted, calls } = fixture({ uploadFile: async (file) => ({ ...record, id: file.name, filename: file.name }) }, { attachmentSlots: 2 })
-  const files = [new File(['正文'], 'a.txt'), new File(['正文'], 'b.txt')]
+  const files = [new File(['正文'], 'a.txt'), new File(['图片内容'], 'capture.PNG', { type: 'image/png' })]
   await state.uploadAttachments({ target: { files, value: 'selected' } })
-  assert.deepEqual(emitted.filter(([name]) => name === 'attach').map(([, file]) => file.id), ['a.txt', 'b.txt'])
+  assert.deepEqual(emitted.filter(([name]) => name === 'attach').map(([, file]) => file.id), ['a.txt', 'capture.PNG'])
+  assert.equal(api.validateTextFile(files[1]).length > 0, true)
   assert.deepEqual(emitted.filter(([name]) => name === 'attachmentUpload'), [['attachmentUpload', true], ['attachmentUpload', false]])
   assert.equal(state.files.value.length, 2)
   await state.uploadAttachments({ target: { files: [...files, selected()], value: 'selected' } })

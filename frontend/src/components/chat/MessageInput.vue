@@ -2,6 +2,7 @@
 import type { FileInfo, MessageAttachment } from '../../types/file'
 import type { KnowledgeBase, KnowledgeReference } from '../../api/knowledge'
 import { onMounted, ref, watch } from 'vue'
+import { isChatImage, originalFileUrl } from '../../api/files'
 import AppIcon from '../AppIcon.vue'
 import ComposerResourceMenu from './ComposerResourceMenu.vue'
 
@@ -53,9 +54,9 @@ function removeAttachment(fileId: string) { // 移除待发送的附件，不删
       <li v-for="base in knowledgeBases" :key="base.id"><AppIcon name="folder" :size="15" /><button class="knowledge-label" type="button" :disabled="knowledgeDisabled" :title="`${base.name} · 持续用于当前会话`" @click="emit('openKnowledge')">知识库：{{ base.name }}</button><button class="icon-button" type="button" :disabled="knowledgeDisabled" :aria-label="`移除知识库 ${base.name}`" @click="emit('removeKnowledge', base.id)"><AppIcon name="close" :size="13" /></button></li>
     </ul>
     <ul v-if="attachments?.length" class="pending-attachments" aria-label="本次问题的附件">
-      <li class="draft-label">待发送 · 发送后加入会话资料</li>
+      <li class="draft-label">待发送附件</li>
       <li v-for="file in attachments" :key="file.file_id">
-        <AppIcon name="file" :size="15" /><span :title="file.filename">{{ file.filename }}</span>
+        <img v-if="isChatImage(file.filename)" class="draft-image" :src="originalFileUrl(file.file_id)" alt="" /><AppIcon v-else name="file" :size="15" /><span :title="file.filename">{{ file.filename }}</span>
         <button class="icon-button" type="button" :disabled="inputDisabled" :aria-label="`移除附件 ${file.filename}`" @click="removeAttachment(file.file_id)"><AppIcon name="close" :size="13" /></button>
       </li>
     </ul>
@@ -73,6 +74,7 @@ function removeAttachment(fileId: string) { // 移除待发送的附件，不删
 </template>
 
 <style scoped>
+.draft-image { width: 30px; height: 30px; border-radius: 4px; object-fit: cover; }
 .composer { border: 1px solid #e0e3e7; border-radius: 24px; padding: 17px 16px 11px; background: #fff; box-shadow: 0 5px 20px #00000006, 0 1px 3px #00000004; }
 .attachment-progress { margin: 8px 3px 0; color: #718a7b; font-size: 11px; }
 .composer:focus-within { border-color: #d2d2d2; box-shadow: 0 5px 22px #00000008; }

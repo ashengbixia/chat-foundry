@@ -5,6 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.core.database import get_db
 from backend.app.files.service import delete_uploaded_file, process_text_file
+from backend.app.files.formats import IMAGE_INDEX_STATUS
 from backend.app.repositories.file import FileDeletionError, get_file, list_files
 from backend.app.models.file import File
 from backend.app.repositories.file_chunk import list_file_chunks
@@ -24,7 +25,9 @@ async def list_files_endpoint(session: AsyncSession = Depends(get_db), user: Use
 @router.post("", response_model=FileResponse, status_code=201)
 async def upload_file_endpoint(background_tasks: BackgroundTasks, file: UploadFile, session: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):  # 上传响应后再执行索引
     try:
-        record = await process_text_file(session, file, user.id)
+        record = await process_text_file(session, file, user.id, allow_images=True)
+        if record.index_status == IMAGE_INDEX_STATUS:
+            return record
         reused = record.reused
         if record.index_busy or (record.index_status == 'ready' and record.index_key == get_index_key() and record.index_current):
             return record

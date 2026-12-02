@@ -76,8 +76,28 @@ async def owned_task(session, parent_chat_id, task_id):
     return task
 
 
-async def task_result(sessions, parent_chat_id, task_id):
+def task_evidence(message):
     from backend.app.chat.history_sources import SOURCE_TOOLS
+    items = message.output or []
+    if message.status == 'completed':
+        for item in items:
+            if item.get('type') == 'turn_metadata' and isinstance(item.get('answer_sources'), list):
+                yield from item['answer_sources']
+                return
+    names = {}
+    for item in items:
+        if item.get('type') == 'function_call':
+            names[item.get('call_id')] = item.get('name')
+        elif item.get('type') == 'function_call_output' and (name := names.get(item.get('call_id'))) in SOURCE_TOOLS:
+            try:
+                result = json.loads(item['output'])
+                chunks = [result] if name == 'read_uploaded_file' else result.get('chunks', [])
+                yield from (chunk for chunk in chunks if isinstance(chunk, dict))
+            except (ValueError, KeyError, TypeError, AttributeError):
+                continue
+
+
+async def task_result(sessions, parent_chat_id, task_id):
     async with managed_session(sessions) as session:
         task = await owned_task(session, parent_chat_id, task_id)
         data = task_view(task)
@@ -93,38 +113,30 @@ async def task_result(sessions, parent_chat_id, task_id):
         data['task'] = task.task[:180]
         data['summary'] = message.content[:1200]
         data['result_truncated'] = len(message.content) > 1200
-        names, seen, remaining = {}, set(), 2400
-        for item in message.output or []:
-            if item.get('type') == 'function_call':
-                names[item.get('call_id')] = item.get('name')
-            elif item.get('type') == 'function_call_output' and names.get(item.get('call_id')) in SOURCE_TOOLS:
-                try:
-                    result = json.loads(item['output'])
-                    chunks = [result] if names[item['call_id']] == 'read_uploaded_file' else result.get('chunks', [])
-                    for chunk in chunks:
-                        number = chunk.get('citation_id')
-                        content = chunk.get('content', chunk.get('text_content'))
-                        start = chunk.get('start_offset', chunk.get('offset'))
-                        if type(number) is not int or number in seen or not isinstance(content, str) or type(start) is not int:
-                            continue
-                        seen.add(number)
-                        if remaining <= 0:
-                            data['evidence_truncated'] = True
-                            continue
-                        quota = min(800, remaining)
-                        snapshot = {**chunk, 'content': content[:quota], 'start_offset': start,
-                                    'end_offset': start + len(content[:quota]), 'child_citation_id': number,
-                                    'origin_message_id': message.id, 'origin_created_at': message.created_at,
-                                    'historical': True, 'task_id': task.id, 'child_chat_id': task.child_chat_id,
-                                    'truncated': bool(chunk.get('truncated')) or len(content) > quota}
-                        snapshot.pop('citation_id', None)
-                        snapshot.pop('text_content', None)  # 读取工具原字段不能绕过摘要证据长度限制。
-                        data['chunks'].append(snapshot)
-                        if snapshot['truncated']:
-                            data['evidence_truncated'] = True
-                        remaining -= len(snapshot['content'])
-                except (ValueError, KeyError, TypeError, AttributeError):
-                    continue
+        seen, remaining = set(), 2400
+        for chunk in task_evidence(message):
+            number = chunk.get('citation_id')
+            content = chunk.get('content', chunk.get('text_content'))
+            start = chunk.get('start_offset', chunk.get('offset'))
+            if type(number) is not int or number in seen or not isinstance(content, str) or type(start) is not int:
+                continue
+            seen.add(number)
+            if remaining <= 0:
+                data['evidence_truncated'] = True
+                continue
+            excerpt = content[:min(800, remaining)]
+            snapshot = {**chunk, 'content': excerpt, 'start_offset': start,
+                        'end_offset': start + len(excerpt), 'child_citation_id': number,
+                        'origin_message_id': chunk.get('origin_message_id') or message.id,
+                        'origin_created_at': chunk.get('origin_created_at') or message.created_at,
+                        'historical': True, 'task_id': task.id, 'child_chat_id': task.child_chat_id,
+                        'truncated': bool(chunk.get('truncated')) or len(content) > len(excerpt)}
+            snapshot.pop('citation_id', None)
+            snapshot.pop('text_content', None)  # 读取工具原字段不能绕过摘要证据长度限制。
+            data['chunks'].append(snapshot)
+            if snapshot['truncated']:
+                data['evidence_truncated'] = True
+            remaining -= len(excerpt)
         return data
 
 

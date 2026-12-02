@@ -1,4 +1,6 @@
 from backend.app.llm.http import model_client
+from backend.app.llm.timing import current_model_timing
+from time import monotonic
 import httpx
 from backend.app.core.config import settings
 import json
@@ -135,6 +137,9 @@ async def stream_model_events(messages: list[dict[str, Any]], tools: list[dict[s
     async with model_client(connection,
         timeout=connection.timeout
     ) as client:
+        timing = current_model_timing.get()
+        if timing is not None:
+            timing.http_start = monotonic()
         if not connection.capabilities.streaming:
             response = await client.post(url, headers=headers, json=payload)
             response.raise_for_status()

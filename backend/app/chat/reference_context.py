@@ -7,7 +7,8 @@ from backend.app.core.config import settings
 from backend.app.llm.budget import estimate_input_tokens, get_input_budget
 from backend.app.tools.files import read_uploaded_file
 from backend.app.repositories.resources import describe_resources
-from backend.app.chat.history_sources import collect_history_sources, read_history_sources
+from backend.app.chat.history_sources import collect_history_sources
+from backend.app.chat.tool_context import model_citation_sources
 
 
 def is_reference_question(question: str) -> bool:
@@ -48,14 +49,15 @@ async def prepare_auto_reference(session, question, allowed_ids, messages, tools
         return []  # 历史只提供目录，由模型结合最近意图按需选择，不自动灌入旧正文。
     catalog = await describe_resources(session, allowed_ids)
     users = [item for item in (history or []) if item.role == 'user']
-    attached_now = bool(users and getattr(users[-1], 'attachments', []))
-    if not attached_now and any(item.get('role') == 'tool' for item in messages) and not re.search(r'重新|最新|更新|刷新|再读|完整|全文|总结|汇总', question):
+    attached_now = bool(users and any(item.file_id in allowed_ids for item in getattr(users[-1], 'attachments', [])))
+    prior_file_ids = {source.get('file_id') for source in model_citation_sources(messages).values()}
+    targets, query = resolve_reference_scope(question, allowed_ids, catalog, history)
+    if not attached_now and targets <= prior_file_ids and not re.search(r'重新|最新|更新|刷新|再读|完整|全文|总结|汇总', question):
         return []  # 近期原文已在模型输入中；新范围与证据缺口由模型按需查询。
     explicit = bool(re.search(r'附件|文件|资料|知识库|文档|手册|刚才|上面|这份|这段|继续', question))
     named = any(item['filename'].rsplit('.', 1)[0] in question for item in catalog)
     if not (attached_now or explicit or named):
         return []  # 当前资料可用不等于每个新话题都需要检索，模型仍可按需调用。
-    targets, query = resolve_reference_scope(question, allowed_ids, catalog, history)
     if re.search(r'继续|接着|剩余|未读', question):
         previous = next((row for row in reversed(history or []) if row.role == 'assistant'), None)
         outputs = getattr(previous, 'output', None) or []
@@ -71,7 +73,7 @@ async def prepare_auto_reference(session, question, allowed_ids, messages, tools
                 pass
             break
 
-    rows = (await session.execute(select(File.id, File.status, func.length(File.text_content).label("chars")).where(File.id.in_(sorted(targets))))).all()
+    rows = (await session.execute(select(File.id, File.status, File.index_status, File.index_task_id, func.length(File.text_content).label("chars")).where(File.id.in_(sorted(targets))).order_by(File.id))).all()
     from backend.app.llm.output import request_limits
     window, reserve, _ = request_limits(settings, connection)
     budget = get_input_budget(window, reserve, settings.llm_context_margin)
@@ -94,5 +96,20 @@ async def prepare_auto_reference(session, question, allowed_ids, messages, tools
     if re.search(r"总结|概括|汇总|梳理|里面.*(什么|内容)|主要.*(讲|内容)|summari[sz]e", question, re.IGNORECASE):
         arguments = {"focus": question[:1000], "file_ids": sorted(targets)}
         return [("summarize_uploaded_files", arguments, None)]
+    names = {tool['function']['name'] for tool in tools}
+    waiting = [row for row in rows if row.status == 'completed' and row.chars and
+               (row.index_status in ('pending', 'indexing', 'failed') or row.index_task_id is not None)]
+    reads = []
+    if waiting and 'read_uploaded_file' in names:
+        # Use the same 6000-character prefetch envelope shared by short attachments.
+        quota, remainder = divmod(6000, len(waiting))
+        for index, row in enumerate(waiting):
+            size = min(row.chars, quota + (index < remainder))
+            if not size:
+                break
+            reads.append(('read_uploaded_file', {'file_id': row.id, 'max_chars': size}, None))
+        targets = targets - {arguments['file_id'] for _, arguments, _ in reads}
+        if not targets:
+            return reads
     arguments = {"query": query[:1000], **({"file_ids": sorted(targets)} if targets != allowed_ids else {})}
-    return [("search_uploaded_files", arguments, None)]
+    return reads + [("search_uploaded_files", arguments, None)]

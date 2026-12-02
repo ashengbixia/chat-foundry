@@ -156,6 +156,22 @@ class KnowledgeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(targets, {'f1', 'f2'})
         self.assertIn('绿萝怎么浇水', query)
 
+    async def test_attachment_with_pending_index_prefetches_readable_body_and_searches_ready_files(self):
+        async with self.sessions() as session:
+            file = await session.get(File, 'f1')
+            file.text_content = '长文件正文' * 2000
+            file.status = 'completed'
+            file.index_status = 'pending'
+            ready = await session.get(File, 'f2')
+            ready.index_status = 'ready'
+            ids = {'f1', 'f2'}
+            question = '文件里要求多久回复？'
+            tools = [{'function': {'name': 'read_uploaded_file'}}]
+            result = await prepare_auto_reference(session, question, ids, [{'role': 'user', 'content': question}],
+                                                  tools, None, AsyncMock(return_value=ids))
+            self.assertEqual(result[0], ('read_uploaded_file', {'file_id': 'f1', 'max_chars': 6000}, None))
+            self.assertEqual(result[1], ('search_uploaded_files', {'file_ids': ['f2'], 'query': question}, None))
+
     async def test_membership_reuse_restore_and_delete_without_deleting_source(self):
         base = await self.make_base()
         url = f"/api/knowledge/{base}/files"

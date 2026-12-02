@@ -12,6 +12,7 @@ from backend.app.models.user import User
 from backend.app.models.workspace import DocumentRevision
 from backend.app.models.knowledge import KnowledgeBaseFile, KnowledgeBase
 from backend.app.files import service
+from backend.app.files.formats import IMAGE_INDEX_STATUS, image_type_for_filename
 from backend.app.rag.indexing import reserve_file_index, index_file, IndexBusyError
 from backend.app.rag.vector_store import get_index_key
 
@@ -31,10 +32,11 @@ async def original(session, file_id):
 @router.get('/{file_id}/original')
 async def original_file(file_id: str, download: bool = False, session=Depends(get_db)):
     record, target = await original(session, file_id)
+    image = image_type_for_filename(target.name) if record.index_status == IMAGE_INDEX_STATUS else None
     pdf = target.suffix.lower() == '.pdf'
-    mime = 'application/pdf' if pdf else 'application/octet-stream'
+    mime = image or ('application/pdf' if pdf else 'application/octet-stream')
     return OriginalResponse(target, media_type=mime, filename=record.filename,
-        content_disposition_type='attachment' if download or not pdf else 'inline',
+        content_disposition_type='attachment' if download or not (pdf or image) else 'inline',
         headers={'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store'})
 
 
@@ -66,6 +68,9 @@ async def upload_version(file_id: str, file: UploadFile, background_tasks: Backg
     new = None
     committed = False
     try:
+        source = await session.get(File, file_id)
+        if source is not None and source.index_status == IMAGE_INDEX_STATUS:
+            raise HTTPException(400, "聊天图片不支持文档版本")
         revision = await session.scalar(select(DocumentRevision).where(DocumentRevision.file_id == file_id).limit(1))
         if revision:
             latest = await session.scalar(select(func.max(DocumentRevision.revision)).where(DocumentRevision.document_id == revision.document_id))

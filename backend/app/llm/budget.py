@@ -32,12 +32,27 @@ def usage_tokens(usage) -> int:
 
 
 def estimate_input_tokens(messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None = None) -> int:
-    payload = {"messages": messages}
+    image_count = 0
+    normalized = []
+    for message in messages:
+        content = message.get('content')
+        if isinstance(content, list):
+            parts = []
+            for part in content:
+                if isinstance(part, dict) and part.get('type') == 'image_url':
+                    image_count += 1
+                    parts.append({'type': 'image_url'})
+                else:
+                    parts.append(part)
+            message = dict(message, content=parts)
+        normalized.append(message)
+    payload = {"messages": normalized}
     if tools:
         payload["tools"] = tools
         payload["tool_choice"] = "auto"
     content = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-    return estimate_text_tokens(content)
+    # 图片由视觉模型编码，Base64不是文本Token。不同接口的实际图像预算以其用量为准。
+    return estimate_text_tokens(content) + image_count * 1024
 
 def ensure_input_budget(messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None, context_window: int, output_tokens: int, margin: int) -> None:  # 底层请求最终检查，超预算时禁止发送
     budget = get_input_budget(context_window, output_tokens, margin)

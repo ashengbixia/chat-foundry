@@ -108,7 +108,7 @@ async def base_files(knowledge_id: str, session: AsyncSession = Depends(get_db),
 async def add_files(knowledge_id: str, body: FileSelection, session: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
     await owned_base(session, knowledge_id, user.id, lock=True)
     ids = set(body.file_ids)
-    valid = set((await session.execute(select(File.id).where(File.id.in_(ids), File.user_id == user.id))).scalars())
+    valid = set((await session.execute(select(File.id).where(File.id.in_(ids), File.user_id == user.id, File.index_status != "not_applicable"))).scalars())
     if valid != ids:
         raise HTTPException(400, "部分文件不存在或不属于当前账号")
     current = set((await session.execute(select(KnowledgeBaseFile.file_id).where(KnowledgeBaseFile.knowledge_base_id == knowledge_id))).scalars())

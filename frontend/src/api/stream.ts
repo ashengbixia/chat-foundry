@@ -5,6 +5,7 @@ export type ContextStreamEvent =
   | { type: 'context_checkpoint'; messageId: string; summary: ContextSummary }
   | { type: 'context_sources'; chunks: unknown[] }
   | { type: 'context_status'; status: string; text: string }
+  | { type: 'turn_details'; details: Record<string, unknown> }
 
 export type ToolStreamEvent = // 后端收齐工具参数后才发送调用事件，结果用同一个 callId 关联
   | { type: 'tool_call'; callId: string; name: string; arguments: string; displayName?: string }
@@ -62,6 +63,8 @@ export function parseSseEvent(
     }
   } else if (eventType === 'context_sources') {
     if ('chunks' in data && Array.isArray(data.chunks)) return { type: 'context_sources', chunks: data.chunks }
+  } else if (eventType === 'turn_details') {
+    if ('answer_sources' in data && Array.isArray(data.answer_sources)) return { type: 'turn_details', details: data }
   } else if (eventType === 'context_status') {
     if ('status' in data && typeof data.status === 'string' && 'text' in data && typeof data.text === 'string') return { type: 'context_status', status: data.status, text: data.text }
   } else if (eventType === 'done') {
@@ -135,7 +138,7 @@ export async function streamChatReply(
           onProcess?.(event)
         } else if (event?.type === 'tool_call' || event?.type === 'tool_result') {
           onTool?.(event) // 将工具事件交给仓库，不在请求层修改页面状态
-        } else if (event?.type === 'context_checkpoint' || event?.type === 'context_sources' || event?.type === 'context_status') {
+        } else if (event?.type === 'context_checkpoint' || event?.type === 'context_sources' || event?.type === 'context_status' || event?.type === 'turn_details') {
           onContext?.(event)
         } else if (event?.type === 'error') {
           throw new Error(event.message)

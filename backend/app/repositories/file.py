@@ -49,7 +49,7 @@ async def create_file(session: AsyncSession, file_id: str, filename: str, storag
 async def get_file(session: AsyncSession, file_id: str) -> File | None:  # 查询文件，不存在时返回 None
     return await session.get(File, file_id)
 
-async def update_file(session: AsyncSession, file_id: str, size: int, text_content: str = "", error: str | None = None, commit: bool = True) -> File:
+async def update_file(session: AsyncSession, file_id: str, size: int, text_content: str = "", error: str | None = None, commit: bool = True, content_hash: str | None = None) -> File:
     try:
         record = await get_file(session, file_id)
         if record is None:
@@ -58,7 +58,7 @@ async def update_file(session: AsyncSession, file_id: str, size: int, text_conte
             raise ValueError("文件正在等待或建立索引，不能替换正文和切片")
         record.size = size
         record.text_content = text_content
-        record.content_hash = hashlib.sha256(text_content.encode('utf-8')).hexdigest() if error is None else None
+        record.content_hash = (content_hash or hashlib.sha256(text_content.encode('utf-8')).hexdigest()) if error is None else None
         record.status = "failed" if error is not None else "completed"
         record.error = error
         record.index_status = "pending"

@@ -79,7 +79,10 @@ async def create_message(
             raise MessageFileError("当前只允许用户消息添加附件")
         owner_id = (await session.execute(select(Chat.user_id).where(Chat.id == chat_id))).scalar_one() if file_ids else None
         attachments = await build_attachments(session, file_ids or [], owner_id)  # 附件必须与会话同属一个账号
+        from backend.app.files.formats import image_type_for_filename
         for attachment in attachments:
+            if image_type_for_filename(attachment.filename):
+                continue  # 图片属于该条消息，不加入文档检索范围。
             existing = await session.get(ChatFile, (chat_id, attachment.file_id))
             if existing is None:
                 session.add(ChatFile(chat_id=chat_id, file_id=attachment.file_id, linked_file_id=attachment.file_id, filename=attachment.filename, size=attachment.size))

@@ -9,7 +9,15 @@ import SubagentTasks from './SubagentTasks.vue'
 const props = defineProps<{ output: unknown[]; status?: DisplayMessage['status']; chatId?: string }>()
 const emit = defineEmits<{ updated: [chatId: string] }>()
 const labels: Record<string, string> = { get_current_time: '查询当前时间', read_uploaded_file: '读取附件正文', search_uploaded_files: '检索附件内容', list_available_files: '查看会话资料清单', read_history_sources: '查阅历史原文快照', summarize_uploaded_files: '分段读取并归纳资料' }
-const toolCalls = computed(() => getToolCalls(props.output).map((call) => ({ ...call, retrievalMethod: getRetrievalMethod(call.result), retrieval: ['search_uploaded_files', 'query_knowledge_files'].includes(call.name) ? getRetrievalPreview(call.result) : null, search: call.name === 'search_web' ? getSearchPreview(call.result) : null, navigation: call.name === 'read_webpage' ? getNavigationPreview(call.result) : null }))) // 消息变化时配对结果并解析来源卡片
+const toolCalls = computed(() => getToolCalls(props.output).map((call) => ({ ...call, retrievalMethod: getRetrievalMethod(call.result), retrieval: ['search_uploaded_files', 'query_knowledge_files'].includes(call.name) ? getRetrievalPreview(call.result) : null, search: call.name === 'search_web' ? getSearchPreview(call.result) : null, navigation: call.name === 'read_webpage' ? getNavigationPreview(call.result) : null, indexStatus: call.name === 'read_uploaded_file' ? readIndexStatus(call.result) : '' }))) // 消息变化时配对结果并解析来源卡片
+function readIndexStatus(result: string | null): string {
+  try {
+    const status = JSON.parse(result ?? '{}')?.index_status
+    if (status === 'pending' || status === 'indexing') return '索引准备中'
+    if (status === 'failed') return '索引未成功'
+  } catch { return '' }
+  return ''
+}
 function brief(argumentsText: string): string {
   try { const value = JSON.parse(argumentsText); return value.task ?? value.query ?? (value.url ? new URL(value.url).hostname : '') ?? '' } catch { return '' }
 }
@@ -27,6 +35,7 @@ function taskCallId(result: string | null): string {
         <span class="tool-brief" :title="brief(call.arguments)">{{ brief(call.arguments) }}</span>
         <small>{{ getToolStatus(call, props.status ?? 'completed') }}</small>
         <small v-if="call.retrievalMethod" :class="{ 'source-warning': call.retrievalMethod.includes('不可用') }">{{ call.retrievalMethod }}</small>
+        <small v-if="call.indexStatus">{{ call.indexStatus }}</small>
         <small v-if="call.retrieval">{{ call.retrieval.status === 'unavailable' ? '索引不可用' : `${call.retrieval.chunks.length} 个片段` }}</small>
         <small v-if="call.name === 'summarize_uploaded_files'">{{ getSummaryCoverage(call.result) }}</small>
         <small v-if="call.search">{{ call.search.results.length }} 条候选</small>

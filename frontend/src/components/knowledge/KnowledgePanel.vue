@@ -39,7 +39,7 @@ async function grant() { await run('正在共享…', async () => { await addSha
 async function revoke(id: string) { await run('正在取消共享…', async () => { await removeShare(activeId.value, id); shares.value = await listShares(activeId.value) }) }
 const canDrop = computed(() => !!activeId.value && canEdit.value && !creating.value && !busy.value)
 const visibleBases = computed(() => bases.value.filter(item => item.name.toLowerCase().includes(search.value.trim().toLowerCase())))
-const availableFiles = computed(() => allFiles.value.filter(file => !members.value.some(member => member.id === file.id) && file.filename.toLowerCase().includes(fileSearch.value.trim().toLowerCase())))
+const availableFiles = computed(() => allFiles.value.filter(file => file.index_status !== "not_applicable" && !members.value.some(member => member.id === file.id) && file.filename.toLowerCase().includes(fileSearch.value.trim().toLowerCase())))
 let controller: AbortController | null = null
 let pollTimer: ReturnType<typeof setTimeout> | null = null
 const backdrop = createDialogBackdrop(close)
